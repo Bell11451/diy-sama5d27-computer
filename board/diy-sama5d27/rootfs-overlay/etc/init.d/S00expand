@@ -1,0 +1,42 @@
+#!/bin/sh
+#
+# First-boot SD card expansion.
+#
+# The image is built with a 256 MiB rootfs partition so it fits on any
+# card.  On first boot, grow p2 to the end of the card.  The kernel cannot
+# reliably re-read the partition table while the rootfs is mounted, so the
+# first boot writes the new table and reboots; the second boot grows the
+# ext4 filesystem online with resize2fs.
+#
+# If a third partition exists, assume the user wants a separate data
+# partition and leave p2 alone.
+#
+DEV=/dev/mmcblk1
+SYS=/sys/class/block/mmcblk1
+
+[ -e "$SYS/mmcblk1p3" ] && exit 0
+[ -b "$DEV" ] || exit 0
+[ -e "$SYS/mmcblk1p2/start" ] || exit 0
+
+disk=$(cat "$SYS/size" 2>/dev/null) || exit 0
+start=$(cat "$SYS/mmcblk1p2/start" 2>/dev/null) || exit 0
+part_size=$(cat "$SYS/mmcblk1p2/size" 2>/dev/null) || exit 0
+want=$((disk - start))
+
+if [ "$part_size" -lt "$want" ]; then
+	echo "expand-rootfs: growing p2 from $part_size to $want sectors"
+	if printf 'start=%s, size=%s, type=83\n' "$start" "$want" | \
+		sfdisk --no-reread --force -N 2 "$DEV"; then
+		sync
+		echo "expand-rootfs: partition table updated, rebooting"
+		reboot
+	else
+		echo "expand-rootfs: sfdisk failed, keeping 256 MiB rootfs"
+	fi
+	exit 0
+fi
+
+# The kernel now sees the full partition.  Grow the filesystem online.
+resize2fs "$DEV"p2 >/dev/null 2>&1 || true
+
+exit 0

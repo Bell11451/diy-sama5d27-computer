@@ -1,0 +1,20 @@
+#!/bin/sh
+#
+# Turn the BOOT LED off once userspace has finished starting.
+# The LED is kept on by the gpio-leds "default-state = on" property.
+#
+case "$1" in
+	start)
+		if [ -e /sys/class/leds/boot/brightness ]; then
+			echo 0 > /sys/class/leds/boot/brightness
+		fi
+		;;
+	stop)
+		;;
+	*)
+		echo "Usage: $0 {start|stop}"
+		exit 1
+		;;
+esac
+
+exit 0

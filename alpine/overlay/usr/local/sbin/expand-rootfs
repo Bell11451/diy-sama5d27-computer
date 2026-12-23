@@ -1,0 +1,35 @@
+#!/bin/sh
+#
+# First-boot SD card expansion for Alpine.
+# Grow /dev/mmcblk1p2 to the end of the card, reboot, then resize2fs
+# on the next boot.  If p3 exists, leave the partition table alone.
+#
+DEV=/dev/mmcblk1
+SYS=/sys/class/block/mmcblk1
+
+[ -e "$SYS/mmcblk1p3" ] && exit 0
+[ -b "$DEV" ] || exit 0
+[ -e "$SYS/mmcblk1p2/start" ] || exit 0
+
+disk=$(cat "$SYS/size" 2>/dev/null) || exit 0
+start=$(cat "$SYS/mmcblk1p2/start" 2>/dev/null) || exit 0
+part_size=$(cat "$SYS/mmcblk1p2/size" 2>/dev/null) || exit 0
+want=$((disk - start))
+
+if [ "$part_size" -lt "$want" ]; then
+	echo "expand-rootfs: growing p2 from $part_size to $want sectors"
+	if printf 'start=%s, size=%s, type=83\n' "$start" "$want" | \
+		sfdisk --no-reread --force -N 2 "$DEV"; then
+		sync
+		echo "expand-rootfs: partition table updated, rebooting"
+		reboot
+	else
+		echo "expand-rootfs: sfdisk failed, keeping current rootfs size"
+	fi
+	exit 0
+fi
+
+# Kernel now sees the full partition; grow ext4 online.
+resize2fs "${DEV}p2" >/dev/null 2>&1 || true
+
+exit 0

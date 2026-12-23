@@ -1,0 +1,310 @@
+// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+/*
+ * at91-sama5d27_diy.dts - Device Tree for the DIY ATSAMA5D27C-D1G board
+ *
+ * Hardware derived from the netlist:
+ *   - ATSAMA5D27C-D1G-CU (SAMA5D27 + 1 Gbit DDR2 SiP, 128 MiB)
+ *   - KSZ8081RNACA-TR RMII PHY (25 MHz crystal, PHY is REF_CLK master)
+ *   - W25Q128JVSIQ 16 MiB QSPI NOR on QSPI1
+ *   - microSD slot on SDMMC1 (4-bit, card detect on PA30)
+ *   - CH340E USB-UART on UART1 / DBGU (PD2/PD3)
+ *   - two USB-A host ports on UHPHS ports A and B
+ *   - three GPIO LEDs on PA12/PA13/PA14
+ *   - reset button on NRST (not a GPIO)
+ */
+
+/dts-v1/;
+
+#include "sama5d2.dtsi"
+#include "sama5d2-pinfunc.h"
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+
+/ {
+	model = "DIY SAMA5D27 Board";
+	compatible = "diy,sama5d27-board", "atmel,sama5d27", "atmel,sama5d2", "atmel,sama5";
+
+	aliases {
+		serial0 = &uart1;
+		mmc1 = &sdmmc1;
+	};
+
+	chosen {
+		stdout-path = "serial0:115200n8";
+		bootargs = "console=ttyS0,115200 earlyprintk root=/dev/mmcblk1p2 rw rootwait";
+	};
+
+	/*
+	 * The D1G SiP contains a 1 Gbit (128 MiB) DDR2 device.
+	 * Override the 512 MiB default from sama5d2.dtsi.
+	 */
+	memory@20000000 {
+		reg = <0x20000000 0x8000000>;
+	};
+
+	clocks {
+		slow_xtal {
+			clock-frequency = <32768>;
+		};
+
+		main_xtal {
+			clock-frequency = <24000000>;
+		};
+	};
+
+	leds {
+		compatible = "gpio-leds";
+		pinctrl-names = "default";
+		pinctrl-0 = <&pinctrl_leds>;
+		status = "okay";
+
+		/* LED1 net -> PA12, silkscreen BEAT */
+		led1 {
+			label = "beat";
+			gpios = <&pioA PIN_PA12 GPIO_ACTIVE_HIGH>;
+			linux,default-trigger = "heartbeat";
+		};
+
+		/* LED2 net -> PA13, silkscreen BOOT: on during boot, off by S99leds */
+		led2 {
+			label = "boot";
+			gpios = <&pioA PIN_PA13 GPIO_ACTIVE_HIGH>;
+			default-state = "on";
+		};
+
+		/* LED3 net -> PA14, silkscreen ACT: SD card activity */
+		led3 {
+			label = "act";
+			gpios = <&pioA PIN_PA14 GPIO_ACTIVE_HIGH>;
+			linux,default-trigger = "disk-activity";
+		};
+	};
+
+	ahb {
+		/*
+		 * UHPHS port A is shared between host and device.  This board
+		 * wires it to the first USB-A socket and uses it as a host, so
+		 * the UDPHS gadget controller must stay disabled.
+		 */
+		usb0: gadget@300000 {
+			status = "disabled";
+		};
+
+		usb1: usb@400000 {
+			num-ports = <2>;
+			status = "okay";
+		};
+
+		usb2: usb@500000 {
+			status = "okay";
+		};
+
+		sdmmc1: sdio-host@b0000000 {
+			bus-width = <4>;
+			no-1-8-v;
+			/*
+			 * Keep the card clock at 25 MHz for bring-up.  The
+			 * at91bootstrap log shows CMD1 timeouts on some cards,
+			 * and the ext4 journal read fails at high-speed (50 MHz).
+			 * Raise this after the board is stable.
+			 */
+			max-frequency = <25000000>;
+			pinctrl-names = "default";
+			pinctrl-0 = <&pinctrl_sdmmc1_default>;
+			status = "okay";
+		};
+
+		apb {
+			qspi1: spi@f0024000 {
+				pinctrl-names = "default";
+				pinctrl-0 = <&pinctrl_qspi1_default>;
+				status = "okay";
+
+				flash@0 {
+					compatible = "jedec,spi-nor";
+					reg = <0>;
+					spi-max-frequency = <66000000>;
+					spi-tx-bus-width = <4>;
+					spi-rx-bus-width = <4>;
+					m25p,fast-read;
+					#address-cells = <1>;
+					#size-cells = <1>;
+
+					at91bootstrap@0 {
+						label = "at91bootstrap";
+						reg = <0x00000000 0x00040000>;
+					};
+
+					bootloader@40000 {
+						label = "bootloader";
+						reg = <0x00040000 0x000c0000>;
+					};
+
+					bootloaderenvred@100000 {
+						label = "bootloader env redundant";
+						reg = <0x00100000 0x00040000>;
+					};
+
+					bootloaderenv@140000 {
+						label = "bootloader env";
+						reg = <0x00140000 0x00040000>;
+					};
+
+					dtb@180000 {
+						label = "device tree";
+						reg = <0x00180000 0x00080000>;
+					};
+
+					kernel@200000 {
+						label = "kernel";
+						reg = <0x00200000 0x00600000>;
+					};
+
+					data@800000 {
+						label = "data";
+						reg = <0x00800000 0x00800000>;
+					};
+				};
+			};
+
+			macb0: ethernet@f8008000 {
+				pinctrl-names = "default";
+				pinctrl-0 = <&pinctrl_macb0_default>;
+				phy-mode = "rmii";
+				/*
+				 * Locally administered MAC.  There is no MAC
+				 * EEPROM/eFuse on this board; change this if the
+				 * board is used on a shared network.
+				 */
+				local-mac-address = [02 00 00 00 00 01];
+				#address-cells = <1>;
+				#size-cells = <0>;
+				status = "okay";
+
+				ethernet-phy@0 {
+					reg = <0x0>;
+					interrupt-parent = <&pioA>;
+					interrupts = <PIN_PD31 IRQ_TYPE_LEVEL_LOW>;
+					pinctrl-names = "default";
+					pinctrl-0 = <&pinctrl_macb0_phy_irq>;
+					/*
+					 * PB23 (ETH_RST#) is held high by a gpio-hog
+					 * below.  Do not toggle it from the PHY driver:
+					 * a PHY reset would re-sample PHYAD[2:0] with
+					 * the GMAC pins already muxed and bias-disabled,
+					 * changing the address from 7 to 0.
+					 */
+				};
+			};
+
+			uart1: serial@f8020000 {
+				pinctrl-names = "default";
+				pinctrl-0 = <&pinctrl_uart1_default>;
+				atmel,use-dma-rx;
+				atmel,use-dma-tx;
+				status = "okay";
+			};
+
+			/*
+			 * The SAMA5D2 TCB clocksource driver matches the
+			 * "atmel,tcb-timer" child nodes.  The SoC dtsi only
+			 * describes the TCB parent, so the board must add them
+			 * (same as at91-sama5d27_som1_ek.dts).
+			 */
+			tcb0: timer@f800c000 {
+				timer0: timer@0 {
+					compatible = "atmel,tcb-timer";
+					reg = <0>;
+				};
+
+				timer1: timer@1 {
+					compatible = "atmel,tcb-timer";
+					reg = <1>;
+				};
+			};
+
+			watchdog: watchdog@f8048040 {
+				status = "okay";
+			};
+
+			pinctrl@fc038000 {
+				/*
+				 * ETH_RST# (PB23) is pulled up on the board.  Drive it
+				 * high explicitly so the KSZ8081 stays out of reset and
+				 * keeps the PHY address latched at power-up.
+				 */
+				eth_reset_hog: eth-reset-hog {
+					gpio-hog;
+					gpios = <PIN_PB23 GPIO_ACTIVE_HIGH>;
+					output-high;
+					line-name = "eth-reset";
+				};
+
+				pinctrl_macb0_default: macb0_default {
+					pinmux = <PIN_PC10__GTXCK>,
+						 <PIN_PC11__GTXEN>,
+						 <PIN_PC12__GRXDV>,
+						 <PIN_PC13__GRXER>,
+						 <PIN_PC14__GRX0>,
+						 <PIN_PC15__GRX1>,
+						 <PIN_PC16__GTX0>,
+						 <PIN_PC17__GTX1>,
+						 <PIN_PC18__GMDC>,
+						 <PIN_PC19__GMDIO>;
+					bias-disable;
+				};
+
+				pinctrl_macb0_phy_irq: macb0_phy_irq {
+					pinmux = <PIN_PD31__GPIO>;
+					bias-disable;
+				};
+
+				pinctrl_qspi1_default: qspi1_default {
+					sck_cs {
+						pinmux = <PIN_PB5__QSPI1_SCK>,
+							 <PIN_PB6__QSPI1_CS>;
+						bias-disable;
+					};
+
+					data {
+						pinmux = <PIN_PB7__QSPI1_IO0>,
+							 <PIN_PB8__QSPI1_IO1>,
+							 <PIN_PB9__QSPI1_IO2>,
+							 <PIN_PB10__QSPI1_IO3>;
+						bias-pull-up;
+					};
+				};
+
+				pinctrl_sdmmc1_default: sdmmc1_default {
+					cmd_data {
+						pinmux = <PIN_PA28__SDMMC1_CMD>,
+							 <PIN_PA18__SDMMC1_DAT0>,
+							 <PIN_PA19__SDMMC1_DAT1>,
+							 <PIN_PA20__SDMMC1_DAT2>,
+							 <PIN_PA21__SDMMC1_DAT3>;
+						bias-pull-up;
+					};
+
+					ck_cd {
+						pinmux = <PIN_PA22__SDMMC1_CK>,
+							 <PIN_PA30__SDMMC1_CD>;
+						bias-disable;
+					};
+				};
+
+				pinctrl_uart1_default: uart1_default {
+					pinmux = <PIN_PD2__URXD1>,
+						 <PIN_PD3__UTXD1>;
+					bias-disable;
+				};
+
+				pinctrl_leds: leds {
+					pinmux = <PIN_PA12__GPIO>,
+						 <PIN_PA13__GPIO>,
+						 <PIN_PA14__GPIO>;
+					bias-disable;
+				};
+			};
+		};
+	};
+};

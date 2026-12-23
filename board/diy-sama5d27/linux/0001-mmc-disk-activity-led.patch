@@ -1,0 +1,50 @@
+From: DIY SAMA5D27 bring-up
+Subject: [PATCH] mmc: block: drive the disk-activity LED trigger
+
+The existing LED disk-activity trigger is only called from libata, so an
+MMC/SD card cannot drive an activity LED.  Call ledtrig_disk_activity()
+from the MMC block request path and allow the trigger to be built when
+MMC is enabled instead of only ATA.
+
+This is intentionally a local bring-up patch, not an upstream submission.
+
+---
+ drivers/leds/trigger/Kconfig | 2 +-
+ drivers/mmc/core/block.c     | 5 +++++
+ 2 files changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/leds/trigger/Kconfig b/drivers/leds/trigger/Kconfig
+index 1111111..2222222 100644
+--- a/drivers/leds/trigger/Kconfig
++++ b/drivers/leds/trigger/Kconfig
+@@ -35,7 +35,7 @@ config LEDS_TRIGGER_BACKLIGHT
+ config LEDS_TRIGGER_DISK
+ 	bool "LED Disk Trigger"
+-	depends on ATA
++	depends on ATA || MMC
+ 	help
+ 	  This allows LEDs to be controlled by disk activity.
+ 	  If unsure, say Y.
+diff --git a/drivers/mmc/core/block.c b/drivers/mmc/core/block.c
+index 3333333..4444444 100644
+--- a/drivers/mmc/core/block.c
++++ b/drivers/mmc/core/block.c
+@@ -24,6 +24,7 @@
+ #include <linux/kernel.h>
+ #include <linux/fs.h>
++#include <linux/leds.h>
+ #include <linux/slab.h>
+ #include <linux/errno.h>
+ #include <linux/hdreg.h>
+@@ -2390,6 +2391,10 @@ enum mmc_issued mmc_blk_mq_issue_rq(struct mmc_queue *mq, struct request *req)
+ 		return MMC_REQ_FINISHED;
+ 	case MMC_ISSUE_DCMD:
+ 	case MMC_ISSUE_ASYNC:
++		if (req_op(req) == REQ_OP_READ || req_op(req) == REQ_OP_WRITE)
++			ledtrig_disk_activity(req_op(req) == REQ_OP_WRITE);
++
+ 		switch (req_op(req)) {
+ 		case REQ_OP_FLUSH:
+ 			if (!mmc_cache_enabled(host)) {
+-- 
+2.39.0

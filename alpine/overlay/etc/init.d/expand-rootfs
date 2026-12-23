@@ -1,0 +1,13 @@
+#!/sbin/openrc-run
+#
+# Expand the rootfs partition to fill the SD card on first boot.
+#
+description="Expand rootfs to fill the SD card"
+
+depend() {
+	before net
+}
+
+start() {
+	/usr/local/sbin/expand-rootfs
+}

@@ -1,0 +1,33 @@
+# Upstream source trees and source tarballs (4+ GB)
+/src/
+
+# Prebuilt SD images and rootfs images (publish these as GitHub Releases)
+/artifacts/*
+!/artifacts/SHA256SUMS
+/build/
+
+# Alpine build products and downloaded indexes
+/alpine/rootfs/
+/alpine/rootfs-base/
+/alpine/alpine-rootfs.ext4
+/alpine/alpine-minirootfs-*.tar.gz
+/alpine/alpine-minirootfs-*.sha256
+/alpine/APKINDEX-*
+
+# Host-side tools and downloaded packages (SAM-BA is proprietary)
+/tools/
+/downloads/
+
+# Local hardware reference material (datasheets etc.)
+/research/
+
+# Unrelated local files
+/update.json
+/update.json.xml
+
+# Editor / OS noise
+*.swp
+*~
+.DS_Store
+__pycache__/
+*.pyc
